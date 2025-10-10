@@ -1,4 +1,5 @@
 SHELL := /bin/bash
+# .SHELLFLAGS := -e -o pipefail -c
 
 GO_URL=https://go.dev/dl/
 GO_INSTALL_DIR=/usr/local
@@ -18,10 +19,29 @@ MODULE_NAME=$(shell basename $(PWD))
 LOCAL_BIN=~/.local/bin/
 TEMPLATE_REPO_URL := https://github.com/sss7526/go_maker.git
 
+# ANSI
+RED = \033[31m
+GREEN = \033[32m
+YELLOW = \033[33m
+BLUE = \033[34m
+RESET = \033[0m
+
+COLOR_MSG = echo -e "$($(1))$(2)$(RESET)"
+
+SUCCESS = $(call COLOR_MSG,GREEN,SUCCESS: $(1))
+ERROR = $(call COLOR_MSG,RED,ERROR: $(1))
+INFO = $(call COLOR_MSG,BLUE,INFO: $(1))
+WARNING = $(call COLOR_MSG,YELLOW,WARNING: $(1))
+
+# For fix_certs
+DOMAINS = proxy.golang.org vuln.go.dev go.dev github.com
+CERT_DIR = /usr/local/share/ca-certificates
+
+
 .PHONY: all install update uninstall help .validate_latest \
 		govulncheck-install golangci-lint-install tool-install \
 		lint vulncheck mod-init mod-tidy mod-update \
-		run build ex
+		run build build-dev tree ex clean fix_certs doctor
 
 all: help
 
@@ -48,30 +68,35 @@ help:
 	echo "$$BORDER"; \
     SPACES=$$((($$COLUMNS-43)/2)); printf "%*s%s\n" $$SPACES "" "COMMANDS FOR GO PROJECT MANAGEMENT"; \
 	echo "$$BORDER"; \
-	echo "     SOURCE: https://github.com/sss7526/go_maker"; \
+	echo "  SOURCE: https://github.com/sss7526/go_maker"; \
 	echo ""; \
-	echo "  🛠  SETUP AND MAINTENANCE:"; \
+	echo "  SETUP AND MAINTENANCE:"; \
 	echo "      install       Install the latest Go version (if not installed)."; \
 	echo "      update        Update Go to the latest version (if needed)."; \
 	echo "      uninstall     Remove the currently installed Go version."; \
 	echo ""; \
-	echo "  📦 MODULE MANAGEMENT:"; \
+	echo "  MODULE MANAGEMENT:"; \
 	echo "      mod-init      Initialize a new Go module in the current directory."; \
 	echo "      mod-tidy      Ensure go.mod and go.sum are in a tidy state."; \
 	echo "      mod-update    Update all project dependencies to their latest versions."; \
 	echo ""; \
-	echo "  🔍 CODE QUALITY & SECURITY:"; \
+	echo "  CODE QUALITY & SECURITY:"; \
 	echo "      format        Format Go files to a consistent standard (via gofmt)."; \
 	echo "      lint          Perform rigorous code linting with golangci-lint."; \
 	echo "      vulncheck     Analyze dependencies for vulnerabilities (via govulncheck)."; \
 	echo ""; \
-	echo "  📖 MISCELLANEOUS:"; \
+	echo "  BUILD, RUN, & TEST:";\
 	echo "      run           Run the project's main entry point (main.go)"; \
 	echo "      test          Run all tests recursively across all packages."; \
 	echo "      build         Build the project and output the binary to $(LOCAL_BIN)$(MODULE_NAME)."; \
+	echo "      build-dev     Build the project in dev mode and output the binary to $(LOCAL_BIN)$(MODULE_NAME)."; \
 	echo "      ex            Execute the built binary."; \
-	echo "      tree          Generate a directory structure summary and save it to tree.txt."; \
 	echo "      clean         Remove the compiled binary from $(LOCAL_BIN)."; \
+	echo ""; \
+	echo "  MISCELLANEOUS:"; \
+	echo "      fix_certs     Fix TLS certificate issues when working in WSL in Enterprise Windows environments."; \
+	echo "      tree          Generate a directory structure summary and save it to tree.txt."; \
+	echo "      doctor        Check for missing system utilities."; \
 	echo "      help          Display this help screen."; \
 	echo ""; \
 	echo "$$BORDER"; \
@@ -82,55 +107,61 @@ help:
 ## Validate Go is installed
 .validate_go_installed:
 	@if [ "$(GO_CURRENT_VERSION)" = "none" ]; then \
-		echo "Error: Go is not installed. Please install Go first using 'make install'."; \
+		$(call ERROR,Go is not installed. Please install Go first using 'make install'.); \
 		exit 1; \
 	fi
 
 ## Validate latest version of Go
 .validate_latest:
 	@if [ "$(LATEST_GO_VERSION)" = "" ]; then \
-		echo "Error: Unable to fetch the latest Go version. Check your internet connection or the Go website."; \
+		$(call ERROR,Unable to fetch the latest Go version. Check your internet connection or the Go website.); \
 		exit 1; \
 	fi
 	@if ! echo "$(LATEST_GO_VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$'; then \
-		echo "Error: Detected invalid Go version format ('$(LATEST_GO_VERSION)'). Please check the Go website or your internet connection."; \
+		$(call ERROR,Detected invalid Go version format ('$(LATEST_GO_VERSION)'). Please check the Go website or your internet connection.); \
 		exit 1; \
     fi
 
 ## Ensure GOPATH and $GOPATH/bin in PATH
 .validate_gopath:
 	@if [ "$(GOPATH)" = "" ]; then \
-		echo "GOPATH is not set. Defaulting to $(HOME)/go."; \
+		$(call WARNING,GOPATH is not set. Defaulting to $(HOME)/go.); \
 	fi
 	@if ! echo $$PATH | grep -q "$(GOPATH)/bin"; then \
-		echo "Adding $(GOPATH)/bin to PATH via ~/.bashrc..."; \
+		$(call INFO,Adding $(GOPATH)/bin to PATH via ~/.bashrc...); \
 		grep -qxF 'export PATH=$${PATH}:$(GOPATH)/bin' ~/.bashrc || echo 'export PATH=$${PATH}:$(GOPATH)/bin' >> ~/.bashrc; \
-		echo "updated PATH to include $(GOPATH)/bin. Please run 'source ~/.bashrc' or restart your shell to apply changes."; \
+		$(call SUCCESS,Updated PATH to include $(GOPATH)/bin. Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
 	fi
 
 ## Install the latest Go version if not already installed
 install: .validate_latest .validate_gopath
 	@if [ "$(GO_CURRENT_VERSION)" != "none" ] && [ "$(GO_CURRENT_VERSION)" != "$(LATEST_GO_VERSION)" ]; then \
-		echo "An older version of Go ($(GO_CURRENT_VERSION)) is installed."; \
-		echo "Please run 'make update' to safely upgrade to Go $(LATEST_GO_VERSION)."; \
+		$(call WARNING,An older version of Go ($(GO_CURRENT_VERSION)) is already installed.); \
+		$(call WARNING,Please run 'make update' to safely upgrade to Go $(LATEST_GO_VERSION).); \
 		exit 1; \
 	elif [ "$(GO_CURRENT_VERSION)" = "$(LATEST_GO_VERSION)" ]; then \
-		echo "The latest version of Go ($(LATEST_GO_VERSION)) is already installed. No update required."; \
+		$(call SUCCESS,The latest version of Go ($(LATEST_GO_VERSION)) is already installed. No update required.); \
 	else \
-		echo "Installing Go $(LATEST_GO_VERSION)..."; \
-		curl -OL $(GO_URL)$(GO_TARBALL); \
-		sudo tar -C $(GO_INSTALL_DIR) -xzf $(GO_TARBALL); \
+		$(call INFO,Installing Go $(LATEST_GO_VERSION)...); \
+		curl -OL $(GO_URL)$(GO_TARBALL) || { \
+			$(call ERROR,Failed to download Go tarball. Check your internet connection or run 'make fix_certs.'); \
+			exit 1; \
+		}; \
+		sudo tar -C $(GO_INSTALL_DIR) -xzf $(GO_TARBALL) || { \
+			$(call ERROR,Failed to extract Go tarball. Check permissions. Requires sudo.); \
+			exit 1; \
+		}; \
 		rm $(GO_TARBALL); \
 		grep -qxF 'export PATH=$${PATH}:$(GO_INSTALL_DIR)/go/bin' ~/.bashrc || echo 'export PATH=$${PATH}:$(GO_INSTALL_DIR)/go/bin' >> ~/.bashrc; \
-		echo "Installation complete. Please run 'source ~/.bashrc' or restart your shell to apply changes."; \
+		$(call SUCCESS,Installation complete. Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
 	fi
 
 ## Update Go to the latest version (removing previous installation if necessary)
 update: .validate_latest .validate_gopath
 	@if [ "$(GO_CURRENT_VERSION)" = "$(LATEST_GO_VERSION)" ]; then \
-		echo "The latest version of Go ($(LATEST_GO_VERSION)) is already installed. No update required."; \
+		$(call SUCCESS,The latest version of Go ($(LATEST_GO_VERSION)) is already installed. No update required.); \
 	elif [ "$(GO_CURRENT_VERSION)" = "none" ]; then \
-		echo "No Go version is currently installed. Please run 'make install'"; \
+		$(call WARNING,No Go version is currently installed. Please run 'make install'); \
 	else \
 		$(MAKE) uninstall; \
 		$(MAKE) install; \
@@ -139,27 +170,27 @@ update: .validate_latest .validate_gopath
 ## Remove currently installed Go version
 uninstall:
 	@if [ "$(GO_CURRENT_VERSION)" != "none" ]; then \
-		echo "Removing Go $(GO_CURRENT_VERSION)..."; \
+		$(call WARNING,Removing Go $(GO_CURRENT_VERSION)...); \
 		sudo rm -rf $(GO_INSTALL_DIR)/go; \
 		sed -i '/go\/bin/d' ~/.bashrc; \
 		sed -i '/$(ESCAPED_GOPATH)\/bin/d' ~/.bashrc; \
-		echo "Go $(GO_CURRENT_VERSION) has been removed. Please run 'source ~/.bashrc' or restart your shell to apply changes."; \
+		$(call SUCCESS,Go $(GO_CURRENT_VERSION) has been removed. Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
 	else \
-		echo "No Go installation found to remove."; \
+		$(call WARNING,No Go installation found to remove.); \
 	fi
 
 ## Install golangci-ling
 golangci-lint-install: .validate_go_installed
 	@if ! command -v $(GOLANGCI_LINT_BINARY) >/dev/null 2>&1; then \
-		echo "Installing golangci-lint..."; \
+		$(call INFO,Installing golangci-lint...); \
 		go install $(LINT_PACKAGE)@latest; \
 	else \
-		echo "golang-lint already installed."; \
+		$(call WARNING,golang-lint already installed.); \
 	fi
 
 ## Run golangci-ling for linting and static analysis
 lint: golangci-lint-install format
-	@echo "Running golangci-lint with comprehensive checks..."; \
+	@$(call INFO,Running golangci-lint with comprehensive checks...); \
 	$(GOLANGCI_LINT_BINARY) run --verbose --disable-all \
 		--enable=errcheck \
 		--enable=gosimple \
@@ -173,30 +204,30 @@ lint: golangci-lint-install format
 ## Install govulncheck
 govulncheck-install: .validate_go_installed
 	@if ! command -v $(GOVULNCHECK_BINARY) >/dev/null 2>&1; then \
-		echo "Installing govulncheck..."; \
+		$(call INFO,Installing govulncheck...); \
 		go install $(VULNCHECK_PACKAGE)@latest; \
 	else \
-		echo "govulncheck is already installed."; \
+		$(call WARNING,govulncheck is already installed.); \
 	fi
 
 ## Run govulncheck for dependency vulnerability scans
 vulncheck: govulncheck-install
-	@echo "Running govulncheck vulnerability scan in verbose mode..."; \
+	@$(call INFO,Running govulncheck vulnerability scan in verbose mode...); \
 	$(GOVULNCHECK_BINARY) -show verbose ./...
 
 
 .generate-go-mod:
 	@if [ ! -f go.mod ]; then \
-		echo -e "\033[34mInitializing Go module with name: $(MODULE_NAME)...\033[0m"; \
+		$(call INFO,Initializing Go module with name: $(MODULE_NAME)...); \
 		go mod init $(MODULE_NAME); \
-		echo -e "\033[32mgo.mod created.\033[0m"; \
+		$(call SUCCESS,go.mod created.); \
 	else \
-		echo -e "\033[33mgo.mod already exists. Skipping go mod init.\033[0m"; \
+		$(call WARNING,go.mod already exists. Skipping go mod init.); \
 	fi
 
 .generate-main-go:
 	@if [ ! -f main.go ]; then \
-		echo -e "\033[34mCreating main.go with a Hello World program...\033[0m"; \
+		$(call INFO,Creating main.go with a Hello World program...); \
 		printf "%s\n" \
 		"package main" \
 		"" \
@@ -205,14 +236,14 @@ vulncheck: govulncheck-install
 		"func main() {" \
 		"    fmt.Println(\"Hello, World!\")" \
 		"}" > main.go; \
-		echo -e "\033[32mmain.go created.\033[0m"; \
+		$(call SUCCESS,main.go created.); \
 	else \
-		echo -e "\033[33mmain.go already exists. Skipping creation.\033[0m"; \
+		$(call WARNING,main.go already exists. Skipping creation.); \
 	fi
 
 .generate-main-test-go:
 	@if [ ! -f main_test.go ]; then \
-		echo -e "\033[34mCreating main_test.go with a basic test...\033[0m"; \
+		$(call INFO,Creating main_test.go with a basic test...); \
 		printf "%s\n" \
 		"package main" \
 		"" \
@@ -245,30 +276,30 @@ vulncheck: govulncheck-install
 		"        t.Errorf(\"Expected %q but got %q\", expected, actual)" \
 		"    }" \
 		"}" > main_test.go; \
-		echo -e "\033[32mmain_test.go created.\033[0m"; \
+		$(call SUCCESS,main_test.go created.); \
 	else \
-		echo -e "\033[33mmain_test.go already exists. Skipping creation.\033[0m"; \
+		$(call WARNING,main_test.go already exists. Skipping creation.); \
 	fi
 
 .initialize-git:
 	@if [ -d .git ]; then \
 		if git remote get-url origin 2>/dev/null | grep -q "^$(TEMPLATE_REPO_URL)$$"; then \
-			echo -e "\033[31mThe repository is currently linked to the template upstream ($(TEMPLATE_REPO_URL)).\033[0m"; \
-			echo -e "\033[34mResetting .git and initializing a new Git repository...\033[0m"; \
+			$(call WARNING,The repository is currently linked to the template upstream ($(TEMPLATE_REPO_URL)).); \
+			$(call INFO,Resetting .git and initializing a new Git repository...); \
 			rm -rf .git; \
 			[ -f LICENSE ] && rm LICENSE; \
 			[ -f README.md ] && rm README.md; \
 			git init -b main; \
-			echo -e "\033[32mGit repository has been reset and initialized.\033[0m"; \
+			$(call SUCCESS,Git repository has been reset and initialized.); \
 		else \
-			echo -e "\033[33mThe repository is not linked to the original go_maker template upstream. Skipping Git reset.\033[0m"; \
+			$(call INFO,The repository is not linked to the original go_maker template upstream. Skipping Git reset.); \
 		fi \
 	else \
-		echo -e "\033[34mNo .git directory found. Initializing a new Git repository...\033[0m"; \
+		$(call INFO,No .git directory found. Initializing a new Git repository...); \
 		git init -b main; \
 		[ -f LICENSE ] && rm LICENSE; \
 		[ -f README.md ] && rm README.md; \
-		echo -e "\033[32mNew Git repository initialized.\033[0m"; \
+		$(call SUCCESS,New Git repository initialized.); \
 	fi
 
 ## Initialize a new Go project in the current directory
@@ -276,37 +307,93 @@ mod-init: .validate_go_installed .generate-go-mod .generate-main-go .generate-ma
 
 ## Clean up go.mod and go.sum files
 mod-tidy: .validate_go_installed
-	@echo "Tidying up go.mod and go.sum..."; \
+	@$(call INFO,Tidying up go.mod and go.sum...); \
 	go mod tidy
 
 ## Update all dependencies to the latest compatible versions
 mod-update: .validate_go_installed
-	@echo "Updating all dependences to the latest compatible versions..."; \
-	go get -u ./...
-	echo "Running go mod tidy to clean up dependences..."; \
-	go mod tidy
-
-format:
-	@echo "Formatting Go files using gofmt..."; \
+	@$(call INFO,Updating all dependences to the latest compatible versions...); \
+	if ! go get -u ./...; then \
+		$(call ERROR,Dependency update failed. Check internet connection or potential TLS issues.\nTry running 'make fix_certs.'); \
+		exit 1; \
+	fi
+	@$(call INFO,Running go mod tidy to clean up dependences...); \
+	if ! go mod tidy; then \
+		$(call ERROR,go mod tidy failed. Check internet connection or potential TLS issues.\nTry running 'make fix_certs.'); \
+		exit 1; \
+	fi
+format: .validate_go_installed
+	@$(call INFO,Formatting Go files using gofmt...); \
 	go fmt ./...
 
-run:
+run: .validate_go_installed
 	@go run .
 
-test:
+test: .validate_go_installed
 	@go test ./...
 
-build:
+build: .validate_go_installed
+	go build -o $(LOCAL_BIN)$(MODULE_NAME) -ldflags "-w -s -extldflags '-static'" -trimpath .
+
+build-dev: .validate_go_installed
 	go build -o $(LOCAL_BIN)$(MODULE_NAME) .
 
 ex:
 	$(MODULE_NAME)
 
 tree:
-	@echo "Printing project structure to treefile"; \
-	# rm tree.txt; \
-	# @echo "$(shell basename $(PWD))"
-	tree -n --dirsfirst -I "Makefile|tree.txt" -o tree.txt
+	@$(call INFO,Printing project structure to treefile...)
+	@if ! tree -n --dirsfirst -I "Makefile|tree.txt" -o tree.txt; then \
+		$(call ERROR,Tree command failed. Probably need to install it.\nRun 'make doctor' to check for missing system tools.); \
+	fi
 
 clean:
-	rm $(LOCAL_BIN)$(MODULE_NAME)
+	@if [ -f "$(LOCAL_BIN)$(MODULE_NAME)" ]; then \
+		$(call INFO,Removing binary from $(LOCAL_BIN)$(MODULE_NAME));\
+		rm $(LOCAL_BIN)$(MODULE_NAME); \
+		$(call SUCCESS,Binary successfully removed.); \
+	else \
+		$(call WARNING,No binary found at $(LOCAL_BIN)$(MODULE_NAME). Nothin to clean.); \
+	fi
+
+fix_certs:
+	@$(call INFO,Fetching TLS certificates for the following domains: $(DOMAINS))
+	@$(foreach DOMAIN, $(DOMAINS), \
+		$(call INFO, Fetching certificate for $(DOMAIN)) && \
+		curl -s --show-error --retry 3 --insecure "https://$(domain)" 1>/dev/null && \
+		echo | openssl s_client -showcerts -connect $(DOMAIN):443 -servername $(DOMAIN) 2>/dev/null | \
+		openssl x509 -outform PEM -out "$(DOMAIN).crt" && \
+		sudo mv "$(DOMAIN).crt" $(CERT_DIR)/ && \
+		$(call SUCCES,Certificate for $(DOMAIN) saved to $(CERT_DIR)/$(DOMAIN).crt); \
+	)
+	@$(call INFO,Updating CA certificates...)
+	@sudo update-ca-certificates
+	@$(call SUCCESS,Certificates updated successfully)
+
+## Check for required system tools and their packages
+doctor:
+	@$(call INFO,Running system tools check...)
+	@tools="\
+		curl=curl\n\
+		openssl=openssl\n\
+		git=git\n\
+		tree=tree\n\
+		awk=gawk\n\
+		grep=grep\n\
+		sed=sed\n\
+		update-ca-certificates=ca-certificates\n\
+		rm=coreutils\n\
+		tar=tar"; \
+	echo -e "$$tools" | while IFS="=" read -r tool package; do \
+		if ! command -v $$tool >/dev/null 2>&1; then \
+			$(call ERROR,"$$tool is missing."); \
+			echo "Install with: sudo apt update && sudo apt install -y $$package"; \
+		else \
+			$(call SUCCESS,"$$tool is installed."); \
+		fi; \
+	done
+	@$(call INFO,System tools check complete.)
+
+# Prevents make from treating arbitrary arguments as make targets
+%:
+	@true
