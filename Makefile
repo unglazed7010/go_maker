@@ -16,7 +16,7 @@ LINT_PACKAGE=github.com/golangci/golangci-lint/cmd/$(GOLANGCI_LINT_BINARY)
 
 # Module name for `go mod init` and the executable
 MODULE_NAME=$(shell basename $(PWD))
-LOCAL_BIN=~/.local/bin/
+LOCAL_BIN=$(HOME)/.local/bin/
 TEMPLATE_REPO_URL := https://github.com/sss7526/go_maker.git
 
 # ANSI
@@ -133,8 +133,17 @@ help:
 		$(call SUCCESS,Updated PATH to include $(GOPATH)/bin. Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
 	fi
 
+.validate_local_bin_path:
+	@if ! echo $$PATH | grep -q "$(LOCAL_BIN)"; then \
+		$(call INFO,Adding $(LOCAL_BIN) to PATH via ~/.bashrc...); \
+		grep -qxF 'export PATH=$$PATH:$(LOCAL_BIN)' ~/.bashrc || echo 'export PATH=$$PATH:$(LOCAL_BIN)' >> ~/.bashrc; \
+		$(call SUCCESS,Updated PATH to include $(LOCAL_BIN). Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
+	else \
+		$(call INFO,$(LOCAL_BIN) is already in PATH.); \
+	fi
+
 ## Install the latest Go version if not already installed
-install: .validate_latest .validate_gopath
+install: .validate_latest .validate_gopath .validate_local_bin_path
 	@if [ "$(GO_CURRENT_VERSION)" != "none" ] && [ "$(GO_CURRENT_VERSION)" != "$(LATEST_GO_VERSION)" ]; then \
 		$(call WARNING,An older version of Go ($(GO_CURRENT_VERSION)) is already installed.); \
 		$(call WARNING,Please run 'make update' to safely upgrade to Go $(LATEST_GO_VERSION).); \
@@ -333,13 +342,15 @@ test: .validate_go_installed
 	@go test ./...
 
 build: .validate_go_installed
+	@$(call INFO,Building $(LOCAL_BIN)$(MODULE_NAME))
 	go build -o $(LOCAL_BIN)$(MODULE_NAME) -ldflags "-w -s -extldflags '-static'" -trimpath .
 
 build-dev: .validate_go_installed
+	@$(call INFO,Building $(LOCAL_BIN)$(MODULE_NAME))
 	go build -o $(LOCAL_BIN)$(MODULE_NAME) .
 
 ex:
-	$(MODULE_NAME)
+	@$(MODULE_NAME)
 
 tree:
 	@$(call INFO,Printing project structure to treefile...)
