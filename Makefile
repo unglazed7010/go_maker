@@ -370,12 +370,12 @@ clean:
 fix_certs:
 	@$(call INFO,Fetching TLS certificates for the following domains: $(DOMAINS))
 	@$(foreach DOMAIN, $(DOMAINS), \
-		$(call INFO, Fetching certificate for $(DOMAIN)) && \
+		echo  "Fetching certificate for $(DOMAIN)" && \
 		curl -s --show-error --retry 3 --insecure "https://$(DOMAIN)" 1>/dev/null && \
 		echo | openssl s_client -showcerts -connect $(DOMAIN):443 -servername $(DOMAIN) 2>/dev/null | \
 		openssl x509 -outform PEM -out "$(DOMAIN).crt" && \
 		sudo mv "$(DOMAIN).crt" $(CERT_DIR)/ && \
-		$(call SUCCES,Certificate for $(DOMAIN) saved to $(CERT_DIR)/$(DOMAIN).crt); \
+		echo "Certificate for $(DOMAIN) saved to $(CERT_DIR)/$(DOMAIN).crt"; \
 	)
 	@$(call INFO,Updating CA certificates...)
 	@sudo update-ca-certificates
