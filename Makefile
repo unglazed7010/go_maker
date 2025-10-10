@@ -336,7 +336,7 @@ format: .validate_go_installed
 	go fmt ./...
 
 run: .validate_go_installed
-	@go run .
+	@go run . $(filter-out $@,$(MAKECMDGOALS))
 
 test: .validate_go_installed
 	@go test ./...
@@ -350,7 +350,7 @@ build-dev: .validate_go_installed
 	go build -o $(LOCAL_BIN)$(MODULE_NAME) .
 
 ex:
-	@$(MODULE_NAME)
+	@$(MODULE_NAME) $(filter-out $@,$(MAKECMDGOALS))
 
 tree:
 	@$(call INFO,Printing project structure to treefile...)
