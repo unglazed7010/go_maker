@@ -34,7 +34,7 @@ INFO = $(call COLOR_MSG,BLUE,INFO: $(1))
 WARNING = $(call COLOR_MSG,YELLOW,WARNING: $(1))
 
 # For fix_certs
-DOMAINS = proxy.golang.org vuln.go.dev go.dev github.com
+DOMAINS = proxy.golang.org vuln.go.dev go.dev github.com www.github.com
 CERT_DIR = /usr/local/share/ca-certificates
 
 
