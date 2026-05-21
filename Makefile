@@ -41,7 +41,7 @@ CERT_DIR = /usr/local/share/ca-certificates
 .PHONY: all install update uninstall help .validate_latest \
 		govulncheck-install golangci-lint-install tool-install \
 		lint vulncheck mod-init mod-tidy mod-update \
-		run build build-dev tree ex clean fix_certs doctor
+		run build build-dev tree ex clean fix_certs doctor test-uninstall
 
 all: help
 
@@ -181,7 +181,7 @@ uninstall:
 	@if [ "$(GO_CURRENT_VERSION)" != "none" ]; then \
 		$(call WARNING,Removing Go $(GO_CURRENT_VERSION)...); \
 		sudo rm -rf $(GO_INSTALL_DIR)/go; \
-		sed -i '/go\/bin/d' ~/.bashrc; \
+		sed -i '\|export PATH=\$${PATH}:$(GO_INSTALL_DIR)/go/bin|d' ~/.bashrc; \
 		sed -i '/$(ESCAPED_GOPATH)\/bin/d' ~/.bashrc; \
 		$(call SUCCESS,Go $(GO_CURRENT_VERSION) has been removed. Please run 'source ~/.bashrc' or restart your shell to apply changes.); \
 	else \
@@ -340,6 +340,11 @@ run: .validate_go_installed
 
 test: .validate_go_installed
 	@go test ./...
+
+## Validate uninstall only removes the PATH line added by make install
+test-uninstall:
+	@$(call INFO,Validating uninstall sed logic...)
+	@bash tests/test_uninstall_sed.sh
 
 build: .validate_go_installed
 	@$(call INFO,Building $(LOCAL_BIN)$(MODULE_NAME))

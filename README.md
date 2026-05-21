@@ -13,7 +13,7 @@ To get started, follow these steps:
    git clone https://github.com/sss7526/go_maker.git <your-project>
    cd <your-project>
    ```
-   Replace `<your-new-project-name>` with the desired name of your new project.
+   Replace `<your-project>` with the desired name of your new project.
 
 2. **Install Go (if not already installed):**
    Run the following command to ensure the latest version of Go is installed on your system:
@@ -95,7 +95,7 @@ The repository's Makefile provides several commands to manage and maintain the p
 |-------------------|-----------------------------------------------------------------------------|
 | `make install`    | Installs the latest version of Go if it’s not already installed locally.    |
 | `make update`     | Updates Go to the latest version.                                           |
-| `make uninstall`  | Removes the currently installed Go versionn                                 |
+| `make uninstall`  | Removes the currently installed Go version.                                 |
 
 
 ### Module Management
