@@ -41,7 +41,7 @@ CERT_DIR = /usr/local/share/ca-certificates
 .PHONY: all install update uninstall help .validate_latest \
 		govulncheck-install golangci-lint-install tool-install \
 		lint vulncheck mod-init mod-tidy mod-update \
-		run build build-dev tree ex clean fix_certs doctor
+		run build build-dev tree ex clean fix_certs doctor test-template
 
 all: help
 
@@ -257,28 +257,30 @@ vulncheck: govulncheck-install
 		"package main" \
 		"" \
 		"import (" \
-		"    \"testing\"" \
-		"    \"os\"" \
-		"    \"io\"" \
 		"    \"bytes\"" \
+		"    \"io\"" \
+		"    \"os\"" \
+		"    \"testing\"" \
 		")" \
 		"" \
 		"func TestMainProgram(t *testing.T) {" \
-		"    // Capture standard output" \
-		"    r, w, _ := os.Pipe()" \
+		"    r, w, err := os.Pipe()" \
+		"    if err != nil {" \
+		"        t.Fatalf(\"os.Pipe() failed: %v\", err)" \
+		"    }" \
 		"    stdout := os.Stdout" \
 		"    os.Stdout = w" \
 		"    defer func() { os.Stdout = stdout }()" \
 		"" \
 		"    main()" \
 		"" \
-		"    // Close the pipe and read the output" \
 		"    w.Close()" \
 		"    var buf bytes.Buffer" \
-		"    io.Copy(&buf, r)" \
+		"    if _, err := io.Copy(&buf, r); err != nil {" \
+		"        t.Fatalf(\"reading captured output failed: %v\", err)" \
+		"    }" \
 		"    r.Close()" \
 		"" \
-		"    // Verify output" \
 		"    expected := \"Hello, World!\\n\"" \
 		"    actual := buf.String()" \
 		"    if actual != expected {" \
@@ -340,6 +342,11 @@ run: .validate_go_installed
 
 test: .validate_go_installed
 	@go test ./...
+
+## Validate the generated project template files
+test-template:
+	@$(call INFO,Validating generated template...)
+	@bash tests/test_template.sh
 
 build: .validate_go_installed
 	@$(call INFO,Building $(LOCAL_BIN)$(MODULE_NAME))
